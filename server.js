@@ -7,70 +7,56 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, '.')));
 
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
-const aiConfigured = OPENAI_API_KEY.length > 0;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const aiConfigured = GEMINI_API_KEY.length > 0;
+const GEMINI_MODEL = 'gemini-2.5-flash';
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', aiConfigured });
+  res.json({ status: 'ok', aiConfigured, provider: 'gemini' });
 });
 
 app.post('/api/chat', async (req, res) => {
-  const { message, language = 'en' } = req.body;
-  
-  if (!message) {
+  const { message, language = 'en' } = req.body || {};
+  if (typeof message !== 'string' || !message.trim()) {
     return res.status(400).json({ error: 'Message is required' });
   }
-
+  const langMap = { en: 'English', te: 'Telugu', hi: 'Hindi' };
+  const langName = langMap[language] || 'English';
   if (!aiConfigured) {
     const langResponses = {
-      en: `Demo mode: I received your message "${message}". Set OPENAI_API_KEY for full AI responses.`,
-      te: `డెమో మోడ్: మీ సందేశం "${message}" అందుబాటులో ఉంది. పూర్తి AI ప్రతిచర్యల కోసం OPENAI_API_KEYని సెట్ చేయండి.`,
-      hi: `डेमो मोड: आपका संदेश "${message}" प्राप्त हुआ। पूर्ण AI प्रतिक्रियाओं के लिए OPENAI_API_KEY सेट करें।`
+      en: 'JARVIS demo mode: add GEMINI_API_KEY in Render Environment to connect my AI brain.',
+      te: 'JARVIS డెమో మోడ్: నా AI బ్రెయిన్‌ను కనెక్ట్ చేయడానికి Render Environment లో GEMINI_API_KEY జోడించండి.',
+      hi: 'JARVIS डेमो मोड: मेरे AI ब्रेन को जोड़ने के लिए Render Environment में GEMINI_API_KEY जोड़ें।'
     };
-    return res.json({
-      reply: langResponses[language] || langResponses.en,
-      demo: true,
-      language
-    });
+    return res.json({ reply: langResponses[language] || langResponses.en, demo: true, language });
   }
-
   try {
-    const langMap = { en: 'English', te: 'Telugu', hi: 'Hindi' };
-    const langName = langMap[language] || 'English';
-
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+    const response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${OPENAI_API_KEY}`
-      },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
       body: JSON.stringify({
-        model: 'gpt-3.5-turbo',
-        messages: [
-          { role: 'system', content: `You are Jarvis, a helpful AI assistant. Respond in ${langName}.` },
-          { role: 'user', content: message }
-        ],
-        max_tokens: 500
+        systemInstruction: { parts: [{ text: `You are JARVIS, a friendly, helpful AI assistant. Address the user as Veera. Reply in ${langName}. Keep answers clear and useful.` }] },
+        contents: [{ role: 'user', parts: [{ text: message.trim() }] }],
+        generationConfig: { maxOutputTokens: 700, temperature: 0.7 }
       })
     });
-
-    if (!response.ok) {
-      throw new Error(`OpenAI API error: ${response.status}`);
-    }
-
     const data = await response.json();
-    const reply = data.choices?.[0]?.message?.content || 'Sorry, I could not generate a response.';
-    res.json({ reply, demo: false, language });
+    if (!response.ok) {
+      console.error('Gemini API error:', response.status, data?.error?.message || 'Unknown error');
+      return res.status(502).json({ reply: 'Sorry, Gemini could not answer right now. Please check the API key and try again.', demo: false, language });
+    }
+    const reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim();
+    if (!reply) {
+      return res.status(502).json({ reply: 'Gemini returned an empty response. Please try again.', demo: false, language });
+    }
+    return res.json({ reply, demo: false, language });
   } catch (error) {
     console.error('Chat error:', error.message);
-    res.status(500).json({
-      reply: `Sorry, I encountered an error: ${error.message}`,
-      demo: false,
-      language
-    });
+    return res.status(500).json({ reply: 'Sorry, I could not connect to Gemini. Please try again.', demo: false, language });
   }
 });
 
