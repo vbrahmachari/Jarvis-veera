@@ -1,46 +1,83 @@
-import express from 'express';  
+import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const app = express();
-const here = path.dirname(fileURLToPath(import.meta.url));
-app.use(express.json({ limit: '1mb' }));
-app.use(express.static(here));
+const PORT = process.env.PORT || 3000;
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, assistant: 'JARVIS' }));
+app.use(express.json());
+app.use(express.static(path.join(__dirname, '.')));
+
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
+const aiConfigured = OPENAI_API_KEY.length > 0;
+
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', aiConfigured });
+});
 
 app.post('/api/chat', async (req, res) => {
-  const message = String(req.body?.message ?? '').trim();
-  const history = Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [];
-  if (!message) return res.status(400).json({ error: 'Please enter a message.' });
-  if (message.length > 4000) return res.status(413).json({ error: 'Message is too long.' });
+  const { message, language = 'en' } = req.body;
+  
+  if (!message) {
+    return res.status(400).json({ error: 'Message is required' });
+  }
 
-  // Add an API key in Render environment variables to enable live AI replies.
-  // The key stays on the server and is never sent to the browser.
-  if (!process.env.OPENAI_API_KEY) {
-    return res.json({ reply: `I'm online, but my AI brain is not connected yet. Your message was: “${message}”. Add OPENAI_API_KEY in your Render service environment variables to enable AI conversations.` , demo: true });
+  if (!aiConfigured) {
+    const langResponses = {
+      en: `Demo mode: I received your message "${message}". Set OPENAI_API_KEY for full AI responses.`,
+      te: `డెమో మోడ్: మీ సందేశం "${message}" అందుబాటులో ఉంది. పూర్తి AI ప్రతిచర్యల కోసం OPENAI_API_KEYని సెట్ చేయండి.`,
+      hi: `डेमो मोड: आपका संदेश "${message}" प्राप्त हुआ। पूर्ण AI प्रतिक्रियाओं के लिए OPENAI_API_KEY सेट करें।`
+    };
+    return res.json({
+      reply: langResponses[language] || langResponses.en,
+      demo: true,
+      language
+    });
   }
 
   try {
+    const langMap = { en: 'English', te: 'Telugu', hi: 'Hindi' };
+    const langName = langMap[language] || 'English';
+
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
-      headers: { 'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${OPENAI_API_KEY}`
+      },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+        model: 'gpt-3.5-turbo',
         messages: [
-          { role: 'system', content: 'You are JARVIS, a friendly, concise personal AI assistant. Be helpful, explain clearly, and never claim to have performed actions on the phone unless they actually happened.' },
- ...history.filter(x => ['user', 'assistant'].includes(x.role)).map(x => ({ role: x.role, content: String(x.content).slice(0, 4000) })),
+          { role: 'system', content: `You are Jarvis, a helpful AI assistant. Respond in ${langName}.` },
           { role: 'user', content: message }
-        ]
+        ],
+        max_tokens: 500
       })
     });
+
+    if (!response.ok) {
+      throw new Error(`OpenAI API error: ${response.status}`);
+    }
+
     const data = await response.json();
-    if (!response.ok) return res.status(502).json({ error: data.error?.message || 'AI provider request failed.' });
-    res.json({ reply: data.choices?.[0]?.message?.content || 'I could not form a reply.' });
-  } catch {
-    res.status(502).json({ error: 'Could not reach the AI service. Please try again.' });
+    const reply = data.choices?.[0]?.message?.content || 'Sorry, I could not generate a response.';
+    res.json({ reply, demo: false, language });
+  } catch (error) {
+    console.error('Chat error:', error.message);
+    res.status(500).json({
+      reply: `Sorry, I encountered an error: ${error.message}`,
+      demo: false,
+      language
+    });
   }
 });
 
-const port = process.env.PORT || 3000;
-app.listen(port, '0.0.0.0', () => console.log(`JARVIS listening on ${port}`));
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
+
+app.listen(PORT, () => {
+  console.log(`Jarvis server running on port ${PORT}`);
+});
