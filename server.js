@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const app = express();
 const here = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.json({ limit: '1mb' }));
-app.use(express.static(path.join(here, 'public')));
+app.use(express.static(here));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, assistant: 'JARVIS' }));
 
@@ -29,7 +29,7 @@ app.post('/api/chat', async (req, res) => {
         model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
         messages: [
           { role: 'system', content: 'You are JARVIS, a friendly, concise personal AI assistant. Be helpful, explain clearly, and never claim to have performed actions on the phone unless they actually happened.' },
-          ...history.filter(x => ['user', 'assistant'].includes(x.role)).map(x => ({ role: x.role, content: String(x.content).slice(0, 4000) })),
+ ...history.filter(x => ['user', 'assistant'].includes(x.role)).map(x => ({ role: x.role, content: String(x.content).slice(0, 4000) })),
           { role: 'user', content: message }
         ]
       })
