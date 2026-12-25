@@ -12,7 +12,7 @@ app.use(express.static(path.join(__dirname, '.')));
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const aiConfigured = GEMINI_API_KEY.length > 0;
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', aiConfigured, provider: 'gemini' });
